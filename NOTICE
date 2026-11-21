@@ -1,0 +1,23 @@
+PaseKeep
+Copyright (C) 2026 Neunzehn99
+
+This program is free software: you can redistribute it and/or modify it under
+the terms of the GNU General Public License as published by the Free Software
+Foundation, either version 3 of the License, or (at your option) any later
+version. It is distributed in the hope that it will be useful, but WITHOUT ANY
+WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+PARTICULAR PURPOSE. See the GNU General Public License in LICENSE for details.
+
+Third-party notice
+
+Protocol knowledge (frame format, protobuf message and field numbers, upload
+sequence) is derived from DXVSI/Tryx-Linux-GUI, https://github.com/DXVSI/Tryx-Linux-GUI
+(GPL-3.0-or-later; releases up to 2.5.3 under the MIT License). PaseKeep is
+written from scratch; no source code or schema files from that project are
+included.
+
+Trademarks
+
+PaseKeep is not affiliated with or endorsed by TRYX. TRYX, Panorama and KANALI
+are trademarks of their respective owners and are used only to describe
+compatibility.
