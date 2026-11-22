@@ -64,6 +64,7 @@ powershell -ExecutionPolicy Bypass -File .\pase-tool.ps1 -Upload C:\Videos\clip.
 powershell -ExecutionPolicy Bypass -File .\pase-tool.ps1 -Upload C:\Videos\long.mp4 -Start 4:55 -End 5:30 -AutoCrop
 powershell -ExecutionPolicy Bypass -File .\pase-tool.ps1 -Play <name> -Loop All
 powershell -ExecutionPolicy Bypass -File .\pase-tool.ps1 -Delete <name>
+powershell -ExecutionPolicy Bypass -File .\pase-tool.ps1 -Refresh
 powershell -ExecutionPolicy Bypass -File .\pase-tool.ps1 -RestoreConfig $env:LOCALAPPDATA\PaseKeep\config-backup-<date>.bin
 ```
 
@@ -82,6 +83,7 @@ Tips:
 - The panel is 2240x1080 (about 2.07:1), wider than 16:9. "Fill" scales a 16:9 source up and crops about 7% at top and bottom; `-Fit` keeps the full picture with black side bars.
 - Video names on the display follow KANALI's scheme (`yyyy-MM-dd_HH-mm-ss-fff.mp4.h264_2240x1080`). `%LOCALAPPDATA%\PaseKeep\uploads.csv` maps them to your source files.
 - `-Delete` refuses built-in videos and the video currently referenced in the playback settings.
+- **Playlist refresh (since 0.3.1):** in loop mode `All` the display keeps the playlist it built when the playback settings last changed; after a delete it froze on the last frame at the end of the round (missing file), and an upload without `-Select` did not join the loop. Rewriting identical settings is ignored, so after `-Delete` and after `-Upload` without `-Select` the tool switches the selection to another video and back (with a single video: the loop mode). `-Refresh` does the same by hand, e.g. if the display ever freezes on a frame.
 
 ## Using KANALI alongside (firmware updates)
 

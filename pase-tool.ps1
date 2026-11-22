@@ -25,8 +25,16 @@
     -Play <name> [-Loop All|Single|Random]
                                select a video on the display and set the loop mode
     -Delete <name>             delete a video (refused while it is selected or a default)
+    -Refresh                   make the display rebuild its playlist (see below)
     -RestoreConfig <file>      write a saved playback configuration back (backups are made
                                automatically before every configuration change)
+
+  Playlist refresh: in loop mode All the display keeps the playlist it built when the playback
+  settings last changed. After a delete it would freeze at the end of the round on the missing
+  file, and an upload without -Select would not join the loop. pase-tool therefore switches the
+  selection to another video and back after -Delete and after -Upload without -Select (with a
+  single video: switches the loop mode and back). Rewriting identical settings is ignored by the
+  display, so an actual change is needed. -Refresh does the same by hand.
 
   <name> is the file name as shown by -List (e.g. 2026-11-21_05-10-00-123.mp4.h264_2240x1080).
   Uploads are logged to %LOCALAPPDATA%\PaseKeep\uploads.csv (device name <-> source file).
@@ -51,10 +59,11 @@ param(
     [Parameter(ParameterSetName = 'Play', Mandatory)][string]$Play,
     [Parameter(ParameterSetName = 'Upload')][Parameter(ParameterSetName = 'Play')][ValidateSet('All', 'Single', 'Random')][string]$Loop,
     [Parameter(ParameterSetName = 'Delete', Mandatory)][string]$Delete,
+    [Parameter(ParameterSetName = 'Refresh', Mandatory)][switch]$Refresh,
     [Parameter(ParameterSetName = 'Restore', Mandatory)][string]$RestoreConfig
 )
 $ErrorActionPreference = 'Stop'
-$Version = '0.3.0'
+$Version = '0.3.1'
 $dataDir = Join-Path $env:LOCALAPPDATA 'PaseKeep'
 New-Item -ItemType Directory -Force $dataDir | Out-Null
 
@@ -155,6 +164,34 @@ function New-UserConfig([byte[]]$cfg, [string]$single, [int]$loopCode) {
 function Write-UserConfig([byte[]]$newCfg) {
     $r = [Pase]::Exchange($link, [Pase]::UserConfigWrite($newCfg), 600, 10000)
     Assert-Response $r 600 'UserConfiguration write'
+}
+
+# The display rebuilds its loop playlist only when the playback settings actually change.
+# Switch to another video (or, with a single video, another loop mode) and back.
+function Invoke-PlaylistRefresh([string]$reason) {
+    $cfg = Get-UserConfig
+    $work = [Pb]::Sub($cfg, 3)
+    if (-not $work) { Write-Host 'Playlist refresh skipped: the display has no work configuration yet'; return }
+    $users = @(Get-Catalog | Where-Object Kind -eq 'user')
+    if ($users.Count -eq 0) { Write-Host 'Playlist refresh skipped: no uploaded videos'; return }
+    $current = Leaf (Get-Str $work 3)
+    $loopCode = [int](Get-UInt $work 2)
+    $target = if ($current -and ($users.Name -contains $current)) { $current } else { $users[0].Name }
+    Save-ConfigBackup $cfg
+    $other = $users | Where-Object Name -ne $target | Select-Object -First 1
+    if ($other) {
+        Write-UserConfig (New-UserConfig $cfg $other.Name $loopCode)
+    } else {
+        $altLoop = if ($loopCode -eq 0) { 1 } else { 0 }
+        Write-UserConfig (New-UserConfig $cfg $target $altLoop)
+    }
+    Start-Sleep -Milliseconds 1000
+    Write-UserConfig (New-UserConfig $cfg $target $loopCode)
+    $check = [Pb]::Sub((Get-UserConfig), 3)
+    if ((Leaf (Get-Str $check 3)) -ne $target -or [int](Get-UInt $check 2) -ne $loopCode) {
+        throw 'Playlist refresh: settings written, but the read-back does not match'
+    }
+    Write-Host "Playlist refreshed ($reason): playing $target (loop $($LoopNames[$loopCode]))"
 }
 
 function Show-State {
@@ -398,10 +435,11 @@ try {
             Send-File $converted $name
             [pscustomobject]@{ DeviceName = $name; Source = $Upload; UploadedAt = (Get-Date -Format s) } |
                 Export-Csv (Join-Path $dataDir 'uploads.csv') -Append -NoTypeInformation
-            if ($Select) { Select-Media $name $Loop }
+            if ($Select) { Select-Media $name $Loop } else { Invoke-PlaylistRefresh 'new video added' }
             Show-State
         }
         'Play' { Select-Media $Play $Loop; Show-State }
+        'Refresh' { Invoke-PlaylistRefresh 'requested'; Show-State }
         'Delete' {
             $entry = Get-Catalog | Where-Object Name -eq $Delete
             if (-not $entry) { throw "$Delete is not on the display (see -List)" }
@@ -411,6 +449,7 @@ try {
             Assert-Response $r 600 'FileRemoval'
             if (Get-Catalog | Where-Object Name -eq $Delete) { throw "the display acknowledged the deletion, but $Delete is still listed" }
             Write-Host "Deleted: $Delete"
+            Invoke-PlaylistRefresh 'video deleted'
             Show-State
         }
         'Restore' {
