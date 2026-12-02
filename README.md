@@ -66,7 +66,7 @@ powershell -ExecutionPolicy Bypass -File .\pase-tool.ps1 -Upload C:\Videos\long.
 powershell -ExecutionPolicy Bypass -File .\pase-tool.ps1 -Play <name> -Loop All
 powershell -ExecutionPolicy Bypass -File .\pase-tool.ps1 -Delete <name>
 powershell -ExecutionPolicy Bypass -File .\pase-tool.ps1 -Refresh
-powershell -ExecutionPolicy Bypass -File .\pase-tool.ps1 -RestoreConfig $env:LOCALAPPDATA\PaseKeep\config-backup-<date>.bin
+powershell -ExecutionPolicy Bypass -File .\pase-tool.ps1 -RestoreConfig $env:LOCALAPPDATA\PaseKeep\config-backup-<yyyyMMdd-HHmmss>.bin
 ```
 
 | Option | Meaning |
@@ -83,6 +83,7 @@ Tips:
 - Use the **original download** as input, not an already re-encoded copy, so the video is compressed only once more.
 - The panel is 2240x1080 (about 2.07:1), wider than 16:9. "Fill" scales a 16:9 source up and crops about 7% at top and bottom; `-Fit` keeps the full picture with black side bars.
 - Video names on the display follow KANALI's scheme (`yyyy-MM-dd_HH-mm-ss-fff.mp4.h264_2240x1080`). `%LOCALAPPDATA%\PaseKeep\uploads.csv` maps them to your source files.
+- **Settings backups:** before every change to the playback settings (`-Play`, `-Upload`, `-Delete`, `-Refresh`, `-RestoreConfig`), pase-tool saves the display's current settings (selected video, loop mode and the rest of the configuration block, about 200 bytes) as `%LOCALAPPDATA%\PaseKeep\config-backup-yyyyMMdd-HHmmss.bin` and prints the path. `-List` and `-Info` only read and create none. `-RestoreConfig <file>` writes such a file back, e.g. to undo a change; the current settings are backed up first, so a restore can be undone too. List them with `Get-ChildItem $env:LOCALAPPDATA\PaseKeep\config-backup-*.bin | Sort-Object LastWriteTime`. A restore does not check that the videos it references are still on the display: an older backup may select a deleted video, so check with `-List` first and prefer `-Play` for normal changes. Backups are not rotated; they are small, delete old ones by hand if you like. `uninstall.ps1 -Purge` removes them with the rest of the folder.
 - `-Delete` refuses built-in videos and the video currently referenced in the playback settings.
 - `-Info` (since 0.4.0) shows the display's firmware, app and OS version, serial number, chip ID, storage, pump and fan values and screen settings. It only reads and changes nothing. Pump and fan values are shown as the display reports them; their unit is not documented. A query the firmware does not support is shown as not available, and a value it leaves out as not reported (on the tested firmware v2.0.6: no storage status, empty cooler status).
 - **Playlist refresh (since 0.3.1):** in loop mode `All` the display keeps the playlist it built when the playback settings last changed; after a delete it froze on the last frame at the end of the round (missing file), and an upload without `-Select` did not join the loop. Rewriting identical settings is ignored, so after `-Delete` and after `-Upload` without `-Select` the tool switches the selection to another video and back (with a single video: the loop mode). `-Refresh` does the same by hand, e.g. if the display ever freezes on a frame.
