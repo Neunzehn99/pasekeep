@@ -15,7 +15,7 @@ Keep a **TRYX Panorama SE** AIO cooler display running on Windows **without KANA
 | Component | What it does |
 |---|---|
 | `PaseKeep.exe` | Small background program, started at logon from your Startup folder. Opens a session with the display and sends the keepalive. Reconnects after sleep, unplugging or errors. Steps aside while KANALI runs (for example for firmware updates) |
-| `pase-tool.ps1` | List, upload, select and delete videos; trim (`-Start`/`-End`), remove built-in black bars (`-AutoCrop`, `-Crop`), fill or fit the panel; backs up the playback settings before every change |
+| `pase-tool.ps1` | List, upload, select and delete videos; show device details (`-Info`); trim (`-Start`/`-End`), remove built-in black bars (`-AutoCrop`, `-Crop`), fill or fit the panel; backs up the playback settings before every change |
 | `kanali-cleanup.ps1` | Optional, elevated: removes the scheduled task, autostart entries and downloaded updaters that KANALI recreates whenever it runs as admin |
 | `pase-probe.ps1` | Diagnostics: runs the handshake interactively and logs every keepalive |
 
@@ -60,6 +60,7 @@ powershell -ExecutionPolicy Bypass -File .\uninstall.ps1               # remove 
 ```powershell
 cd $env:LOCALAPPDATA\PaseKeep
 powershell -ExecutionPolicy Bypass -File .\pase-tool.ps1 -List
+powershell -ExecutionPolicy Bypass -File .\pase-tool.ps1 -Info
 powershell -ExecutionPolicy Bypass -File .\pase-tool.ps1 -Upload C:\Videos\clip.mp4 -AutoCrop -Select
 powershell -ExecutionPolicy Bypass -File .\pase-tool.ps1 -Upload C:\Videos\long.mp4 -Start 4:55 -End 5:30 -AutoCrop
 powershell -ExecutionPolicy Bypass -File .\pase-tool.ps1 -Play <name> -Loop All
@@ -83,6 +84,7 @@ Tips:
 - The panel is 2240x1080 (about 2.07:1), wider than 16:9. "Fill" scales a 16:9 source up and crops about 7% at top and bottom; `-Fit` keeps the full picture with black side bars.
 - Video names on the display follow KANALI's scheme (`yyyy-MM-dd_HH-mm-ss-fff.mp4.h264_2240x1080`). `%LOCALAPPDATA%\PaseKeep\uploads.csv` maps them to your source files.
 - `-Delete` refuses built-in videos and the video currently referenced in the playback settings.
+- `-Info` (since 0.4.0) shows the display's firmware, app and OS version, serial number, chip ID, storage, pump and fan values and screen settings. It only reads and changes nothing. Pump and fan values are shown as the display reports them; their unit is not documented. A query the firmware does not support is shown as not available, and a value it leaves out as not reported (on the tested firmware v2.0.6: no storage status, empty cooler status).
 - **Playlist refresh (since 0.3.1):** in loop mode `All` the display keeps the playlist it built when the playback settings last changed; after a delete it froze on the last frame at the end of the round (missing file), and an upload without `-Select` did not join the loop. Rewriting identical settings is ignored, so after `-Delete` and after `-Upload` without `-Select` the tool switches the selection to another video and back (with a single video: the loop mode). `-Refresh` does the same by hand, e.g. if the display ever freezes on a frame.
 
 ## Using KANALI alongside (firmware updates)

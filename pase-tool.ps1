@@ -7,6 +7,8 @@
   and opens the display exclusively, so no other program talks to it at the same time.
 
     -List                      media on the display, current playback settings
+    -Info                      device details (read-only): firmware, app and OS version, serial number,
+                               chip ID, storage, pump and fan, screen and display settings
     -Upload <file> [-Select]   convert with ffmpeg to raw H.264 2240x1080 @ 30 fps and upload;
                                -Select also makes it the current video
          [-Start <time>] [-End <time>] [-AutoCrop | -Crop W:H:X:Y]
@@ -46,6 +48,7 @@
 [CmdletBinding(DefaultParameterSetName = 'List')]
 param(
     [Parameter(ParameterSetName = 'List')][switch]$List,
+    [Parameter(ParameterSetName = 'Info', Mandatory)][switch]$Info,
     [Parameter(ParameterSetName = 'Upload', Mandatory)][string]$Upload,
     [Parameter(ParameterSetName = 'Upload')][switch]$Fit,
     [Parameter(ParameterSetName = 'Upload')][string]$Start,
@@ -63,7 +66,7 @@ param(
     [Parameter(ParameterSetName = 'Restore', Mandatory)][string]$RestoreConfig
 )
 $ErrorActionPreference = 'Stop'
-$Version = '0.3.1'
+$Version = '0.4.0'
 $dataDir = Join-Path $env:LOCALAPPDATA 'PaseKeep'
 New-Item -ItemType Directory -Force $dataDir | Out-Null
 
@@ -216,6 +219,113 @@ function Show-State {
     $presets = ($cat | Where-Object Kind -eq 'preset').Count
     $usedMB = [math]::Round((($cat | Measure-Object Bytes -Sum).Sum) / 1MB)
     "Presets: $presets   total media: $usedMB MB"
+}
+
+# ---------------------------------------------------------------- device details (read-only)
+
+# One query; on an error reply or timeout the section is reported as not available and -Info goes on.
+function Get-Section([byte[]]$req, [int]$want, [string]$what) {
+    try {
+        $r = [Pase]::Exchange($link, $req, $want, 10000)
+        Assert-Response $r $want $what
+        $body = [Pb]::Sub($r, $want)
+        if (-not $body) { $body = [byte[]]@() }
+        return ,$body
+    }
+    catch {
+        Write-Host "  not available: $($_.Exception.Message)"
+        return $null
+    }
+}
+function Show-Line([string]$label, $value) { '  {0,-18} {1}' -f $label, $value }
+function Show-OnOff([byte[]]$msg, [int]$field) { if ((Get-UInt $msg $field) -ne 0) { 'on' } else { 'off' } }
+# proto3 leaves out zero values and empty sub-messages: only a present field is a reported value
+function Test-Field([byte[]]$msg, [int]$field) {
+    foreach ($f in (Get-Fields $msg)) { if ($f.Key -eq $field) { return $true } }
+    return $false
+}
+function Show-Str([string]$label, [byte[]]$msg, [int]$field) {
+    $v = Get-Str $msg $field
+    if ($v) { Show-Line $label $v } else { Show-Line $label 'not reported' }
+}
+
+function Show-Info([byte[]]$di) {
+    ''
+    'Device'
+    Show-Str 'Product' $di 4
+    Show-Str 'Firmware' $di 3
+    Show-Str 'App' $di 5
+    $os = ("{0} {1}" -f (Get-Str $di 1), (Get-Str $di 2)).Trim()
+    Show-Line 'OS' $(if ($os) { $os } else { 'not reported' })
+    $sn = Get-Str $di 8
+    if ($sn -and (Get-UInt $di 9) -ne 0) { $sn += ' (locked)' }
+    Show-Line 'Serial number' $(if ($sn) { $sn } else { 'not reported' })
+    Show-Str 'Chip ID' $di 10
+
+    ''
+    'Storage'
+    $st = Get-Section ([Pase]::StorageStatusQuery()) 510 'StorageStatus'
+    if ($null -ne $st) {
+        if (-not (Test-Field $st 2)) { Show-Line 'Space' 'not reported' }
+        else {
+            $free = Get-UInt $st 2
+            $total = Get-UInt $st 5
+            if ($total -gt 0) {
+                Show-Line 'Space' ('{0:N2} GB free of {1:N2} GB ({2:N0} % used)' -f ($free / 1GB), ($total / 1GB), (100 * ($total - $free) / $total))
+            } else {
+                Show-Line 'Space' ('{0:N2} GB free (total not reported)' -f ($free / 1GB))
+            }
+            Show-Line 'Type' (@{ 0 = 'eMMC'; 1 = 'TF card' }[[int](Get-UInt $st 1)])
+        }
+        if ((Get-UInt $st 3) -ne 0) { Show-Line 'State' ('ERROR: ' + (Get-Str $st 4)) }
+    }
+
+    ''
+    'Cooler'
+    $modes = @{ 0 = 'software'; 1 = 'motherboard' }
+    $cs = Get-Section ([Pase]::CoolerStatusQuery()) 507 'CoolerStatus'
+    if ($null -ne $cs) {
+        if ($cs.Length -eq 0) { Show-Line 'Status' 'no data reported' }
+        else {
+            Show-Line 'Fan speed' ('{0} (as reported, unit not documented)' -f (Get-UInt $cs 1))
+            Show-Line 'Pump speed' ('{0} (as reported, unit not documented)' -f (Get-UInt $cs 2))
+            Show-Line 'Pump control' ($modes[[int](Get-UInt $cs 3)])
+        }
+    }
+    $cc = Get-Section ([Pase]::CoolerConfigQuery()) 506 'CoolerConfig'
+    if ($null -ne $cc) {
+        if (-not (Test-Field $cc 2)) { Show-Line 'Pump setting' 'not reported' }
+        else {
+            $pump = [Pb]::Sub($cc, 2)
+            Show-Line 'Pump setting' ('{0} %, {1} control' -f (Get-UInt $pump 1), $modes[[int](Get-UInt $pump 2)])
+        }
+    }
+
+    ''
+    'Screen'
+    $sys = Get-Section ([Pase]::SysConfigQuery()) 502 'SystemConfiguration'
+    if ($null -ne $sys) {
+        $board = [Pb]::Sub($sys, 9)
+        if ((Test-Field $sys 9) -and (Test-Field $board 2)) {
+            $screen = [Pb]::Sub($board, 2)
+            Show-Line 'Panel' $(if (Test-Field $screen 1) { @{ 0 = 'LCD'; 1 = 'OLED' }[[int](Get-UInt $screen 1)] } else { 'not reported' })
+            Show-Line 'Max brightness' $(if (Test-Field $screen 3) { Get-UInt $screen 3 } else { 'not reported' })
+        } else { Show-Line 'Panel' 'not reported' }
+        if (Test-Field $sys 13) {
+            $ui = [Pb]::Sub($sys, 13)
+            Show-Line 'UI rotation' ('{0}, flip {1}' -f (Get-UInt $ui 1), (Show-OnOff $ui 2))
+        }
+        if (Test-Field $sys 14) { Show-Line 'USB keepalive' ('{0} (display-side setting)' -f (Show-OnOff ([Pb]::Sub($sys, 14)) 1)) }
+    }
+    $cfg = Get-Section ([Pase]::UserConfigQuery()) 504 'UserConfiguration'
+    if ($null -ne $cfg) {
+        if (Test-Field $cfg 5) {
+            $disp = [Pb]::Sub($cfg, 5)
+            Show-Line 'Backlight' ('{0}, brightness {1}' -f (Show-OnOff $disp 1), (Get-UInt $disp 2))
+            Show-Line 'Mirror' (Show-OnOff $disp 3)
+            Show-Line 'Rotation' ('UI {0}, media {1}' -f (Get-UInt $disp 4), (Get-UInt $disp 5))
+        } else { Show-Line 'Display settings' 'not reported' }
+    }
 }
 
 $Inv = [Globalization.CultureInfo]::InvariantCulture
@@ -430,6 +540,7 @@ try {
 
     switch ($PSCmdlet.ParameterSetName) {
         'List' { Show-State }
+        'Info' { Show-Info $di }
         'Upload' {
             $name = ('{0:yyyy-MM-dd_HH-mm-ss-fff}.mp4.h264_2240x1080' -f (Get-Date))    # KANALI's naming scheme
             Send-File $converted $name

@@ -298,6 +298,10 @@ public static class Pase {
     public static byte[] Ping()              { return new PbW().Msg(1, new PbW()).Msg(10, new PbW().Bytes(1, Encoding.ASCII.GetBytes("hello?"))).ToArray(); }
     public static byte[] MediaCatalogQuery() { return Req(true, 103, Query()); }
     public static byte[] UserConfigQuery()   { return Req(true, 104, Query()); }
+    // Read-only status queries (replies 506, 507, 510). Older firmware may answer with an error instead.
+    public static byte[] CoolerConfigQuery()  { return Req(true, 106, Query()); }
+    public static byte[] CoolerStatusQuery()  { return Req(true, 107, Query()); }
+    public static byte[] StorageStatusQuery() { return Req(true, 110, Query()); }
 
     public static byte[] TransferBegin(string name, uint size) {
         return Req(true, 400, new PbW().Bytes(1, Encoding.UTF8.GetBytes(name)).UInt(2, size));
